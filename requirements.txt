@@ -1,0 +1,8 @@
+# Core LangChain 1.x packages (no langchain-community)
+langchain>=1.0.0
+langchain-text-splitters>=1.0.0
+langchain-chroma>=1.0.0
+
+# PDF reading and environment config
+pypdf>=5.0.0
+python-dotenv>=1.0.0
