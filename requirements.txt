@@ -3,6 +3,8 @@ langchain>=1.0.0
 langchain-text-splitters>=1.0.0
 langchain-chroma>=1.0.0
 
-# PDF reading and environment config
+# PDF reading, embeddings, and environment config
 pypdf>=5.0.0
 python-dotenv>=1.0.0
+langchain-huggingface>=1.0.0
+sentence-transformers>=3.0.0
