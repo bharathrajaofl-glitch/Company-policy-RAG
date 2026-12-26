@@ -25,11 +25,20 @@ DEFAULT_MODEL = "openai/gpt-oss-20b"
 DEFAULT_MAX_DISTANCE = 0.80
 CHAT_LOGS_PATH = Path("data/chat_logs.csv")
 
+REFUSAL_TEXT = "I could not find this information in the active company policy documents."
+
+REWRITE_PROMPT = (
+    "Rewrite the user's question into one short, clear English search query for "
+    "searching company HR, Leave, WFH, and Travel Expense policy documents. "
+    "Fix typos and translate Tamil or Tanglish (Tamil written in English letters) into English. "
+    "Keep exact policy codes (like HR-POL-042) and key nouns (like gym membership) intact. "
+    "Return ONLY the rewritten search query, nothing else."
+)
+
 SYSTEM_PROMPT = (
     "You are a helpful Company Policy Assistant. "
     "Answer the employee's question using ONLY the provided policy context. "
-    "If the context does not contain the answer, say: "
-    "'I could not find this information in the active company policy documents.' "
+    f"If the context does not contain the answer, say: '{REFUSAL_TEXT}' "
     "Always cite the file name and page number for every rule you state. "
     "Keep your answer clear, accurate, and in simple English."
 )
@@ -92,6 +101,16 @@ def log_chat_event(
         ])
 
 
+def rewrite_query(question: str, llm: ChatGroq) -> str:
+    """Normalize typos, Tamil, or Tanglish into a clean English search query."""
+    messages = [
+        SystemMessage(content=REWRITE_PROMPT),
+        HumanMessage(content=question),
+    ]
+    rewritten = str(llm.invoke(messages).content).strip()
+    return rewritten or question
+
+
 def ask_policy_bot(
     question: str,
     vector_store: Chroma | None = None,
@@ -103,10 +122,13 @@ def ask_policy_bot(
     debug: bool = False,
     log_to_csv: bool = True,
 ) -> dict:
-    """Run retrieval + Groq generation and return answer, sources, and timing."""
+    """Run query rewrite, retrieval, and Groq generation; return answer and metadata."""
     start = time.perf_counter()
+    chat_model = llm or get_groq_llm()
+    search_query = rewrite_query(question, chat_model)
+
     results = retrieve_chunks(
-        query=question,
+        query=search_query,
         vector_store=vector_store,
         k=k,
         active_only=active_only,
@@ -114,6 +136,7 @@ def ask_policy_bot(
     )
 
     if debug:
+        print(f"\nREWRITTEN SEARCH QUERY: {search_query}")
         print_debug_results(question, results)
 
     if not results or results[0][1] > max_distance:
@@ -121,13 +144,12 @@ def ask_policy_bot(
         if log_to_csv:
             log_chat_event(question, "Out of Scope", True, elapsed)
         return {
-            "answer": "I could not find this information in the active company policy documents.",
+            "answer": REFUSAL_TEXT,
             "results": results,
             "response_time": elapsed,
             "is_refusal": True,
         }
 
-    chat_model = llm or get_groq_llm()
     context = format_context(results)
     messages = [
         SystemMessage(content=SYSTEM_PROMPT),
@@ -135,18 +157,19 @@ def ask_policy_bot(
             content=f"Policy Context:\n{context}\n\nEmployee Question: {question}"
         ),
     ]
-    response = chat_model.invoke(messages)
+    answer_text = str(chat_model.invoke(messages).content)
     elapsed = time.perf_counter() - start
 
-    top_topic = str(results[0][0].metadata.get("policy_id", "GENERAL"))
+    is_refusal = "could not find this information" in answer_text.lower()
+    top_topic = "Out of Scope" if is_refusal else str(results[0][0].metadata.get("policy_id", "GENERAL"))
     if log_to_csv:
-        log_chat_event(question, top_topic, False, elapsed)
+        log_chat_event(question, top_topic, is_refusal, elapsed)
 
     return {
-        "answer": str(response.content),
+        "answer": answer_text,
         "results": results,
         "response_time": elapsed,
-        "is_refusal": False,
+        "is_refusal": is_refusal,
     }
 
 
