@@ -14,6 +14,15 @@ try:
 except ImportError:
     from ingest import CHROMA_DIR, COLLECTION_NAME, get_embedding_model
 
+QUERY_INSTRUCTION = (
+    "Instruct: Given a company policy question, retrieve relevant policy passages\nQuery: "
+)
+
+
+def format_harrier_query(query: str) -> str:
+    """Prefix a user question with Harrier's asymmetric retrieval instruction."""
+    return f"{QUERY_INSTRUCTION}{query.strip()}"
+
 
 def get_vector_store(
     persist_dir: Path = CHROMA_DIR,
@@ -49,7 +58,7 @@ def build_metadata_filter(
 def retrieve_chunks(
     query: str,
     vector_store: Chroma | None = None,
-    k: int = 4,
+    k: int = 6,
     active_only: bool = True,
     department: str | None = None,
 ) -> list[tuple[Document, float]]:
@@ -62,7 +71,7 @@ def retrieve_chunks(
     metadata_filter = build_metadata_filter(active_only=active_only, department=department)
 
     return store.similarity_search_with_score(
-        query=query,
+        query=format_harrier_query(query),
         k=k,
         filter=metadata_filter,
     )

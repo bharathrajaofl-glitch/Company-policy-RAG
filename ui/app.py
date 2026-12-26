@@ -128,7 +128,7 @@ def render_chat_tab(vector_store, llm, department: str, active_only: bool) -> No
                 question=prompt,
                 vector_store=vector_store,
                 llm=llm,
-                k=4,
+                k=6,
                 active_only=active_only,
                 department=department,
                 log_to_csv=True,

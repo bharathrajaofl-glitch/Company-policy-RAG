@@ -96,7 +96,7 @@ def ask_policy_bot(
     question: str,
     vector_store: Chroma | None = None,
     llm: ChatGroq | None = None,
-    k: int = 4,
+    k: int = 6,
     active_only: bool = True,
     department: str | None = None,
     max_distance: float = DEFAULT_MAX_DISTANCE,
@@ -154,7 +154,7 @@ def answer_question(
     question: str,
     vector_store: Chroma | None = None,
     llm: ChatGroq | None = None,
-    k: int = 4,
+    k: int = 6,
     max_distance: float = DEFAULT_MAX_DISTANCE,
     debug: bool = False,
 ) -> str:
@@ -176,7 +176,7 @@ def run_cli() -> None:
     """Run an interactive terminal chat (or single question via --question)."""
     parser = argparse.ArgumentParser(description="Company Policy RAG Chatbot")
     parser.add_argument("-q", "--question", type=str, help="Ask a single question")
-    parser.add_argument("-k", type=int, default=4, help="Number of chunks to retrieve")
+    parser.add_argument("-k", type=int, default=6, help="Number of chunks to retrieve")
     parser.add_argument(
         "--debug",
         action="store_true",
