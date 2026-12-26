@@ -2,6 +2,7 @@
 langchain>=1.0.0
 langchain-text-splitters>=1.0.0
 langchain-chroma>=1.0.0
+langchain-groq>=1.0.0
 
 # PDF reading, embeddings, and environment config
 pypdf>=5.0.0
