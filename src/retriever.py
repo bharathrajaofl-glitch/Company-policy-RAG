@@ -28,11 +28,30 @@ def get_vector_store(
     )
 
 
+def build_metadata_filter(
+    active_only: bool = True,
+    department: str | None = None,
+) -> dict | None:
+    """Build a ChromaDB metadata filter for active status and optional department."""
+    conditions: list[dict] = []
+    if active_only:
+        conditions.append({"is_active": True})
+    if department and department != "All":
+        conditions.append({"department": department})
+
+    if not conditions:
+        return None
+    if len(conditions) == 1:
+        return conditions[0]
+    return {"$and": conditions}
+
+
 def retrieve_chunks(
     query: str,
     vector_store: Chroma | None = None,
     k: int = 4,
     active_only: bool = True,
+    department: str | None = None,
 ) -> list[tuple[Document, float]]:
     """Retrieve the top-k matching chunks and distance scores for a user query.
 
@@ -40,7 +59,7 @@ def retrieve_chunks(
     so old policy versions do not leak into answers.
     """
     store = vector_store or get_vector_store()
-    metadata_filter = {"is_active": True} if active_only else None
+    metadata_filter = build_metadata_filter(active_only=active_only, department=department)
 
     return store.similarity_search_with_score(
         query=query,

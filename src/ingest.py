@@ -110,6 +110,39 @@ def store_in_chroma(
     )
 
 
+def ingest_single_pdf(
+    pdf_path: Path,
+    policy_id: str,
+    department: str,
+    version: int,
+    is_active: bool = True,
+    embeddings: HuggingFaceEmbeddings | None = None,
+    persist_dir: Path = CHROMA_DIR,
+    collection_name: str = COLLECTION_NAME,
+) -> int:
+    """Ingest one uploaded PDF into the existing ChromaDB store and return chunk count."""
+    base_metadata = {
+        "file_name": pdf_path.name,
+        "policy_id": policy_id.strip().upper(),
+        "department": department.strip(),
+        "version": int(version),
+        "is_active": bool(is_active),
+    }
+    pages = load_pdf_pages(pdf_path, base_metadata)
+    chunks = split_documents(pages)
+    if not chunks:
+        return 0
+
+    embed_model = embeddings or get_embedding_model()
+    vector_store = Chroma(
+        persist_directory=str(persist_dir),
+        collection_name=collection_name,
+        embedding_function=embed_model,
+    )
+    vector_store.add_documents(chunks)
+    return len(chunks)
+
+
 def run_ingestion() -> None:
     """Load all policy PDFs, chunk them with metadata, and store them in ChromaDB."""
     load_dotenv()

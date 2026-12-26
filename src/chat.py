@@ -4,7 +4,11 @@ Uses pre-built ChromaDB chunks from src/retriever.py and Groq LLM via .env.
 """
 
 import argparse
+import csv
 import os
+import time
+from datetime import datetime
+from pathlib import Path
 
 from dotenv import load_dotenv
 from langchain_chroma import Chroma
@@ -17,8 +21,9 @@ try:
 except ImportError:
     from retriever import get_vector_store, print_debug_results, retrieve_chunks
 
-DEFAULT_MODEL = "openai/gpt-oss-120b"
+DEFAULT_MODEL = "openai/gpt-oss-20b"
 DEFAULT_MAX_DISTANCE = 0.80
+CHAT_LOGS_PATH = Path("data/chat_logs.csv")
 
 SYSTEM_PROMPT = (
     "You are a helpful Company Policy Assistant. "
@@ -62,28 +67,65 @@ def format_context(results: list[tuple[Document, float]]) -> str:
     return "\n\n".join(blocks)
 
 
-def answer_question(
+def log_chat_event(
+    question: str,
+    topic: str,
+    is_refusal: bool,
+    response_time: float,
+    log_path: Path = CHAT_LOGS_PATH,
+) -> None:
+    """Append one query record to data/chat_logs.csv for Policy Analytics."""
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    file_exists = log_path.exists()
+    with log_path.open("a", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        if not file_exists:
+            writer.writerow(
+                ["timestamp", "question", "topic", "status", "response_time_sec"]
+            )
+        writer.writerow([
+            datetime.now().isoformat(timespec="seconds"),
+            question,
+            topic,
+            "Not Found" if is_refusal else "Answered",
+            round(response_time, 3),
+        ])
+
+
+def ask_policy_bot(
     question: str,
     vector_store: Chroma | None = None,
     llm: ChatGroq | None = None,
     k: int = 4,
+    active_only: bool = True,
+    department: str | None = None,
     max_distance: float = DEFAULT_MAX_DISTANCE,
     debug: bool = False,
-) -> str:
-    """Retrieve active policy chunks and generate a grounded answer (or refuse)."""
+    log_to_csv: bool = True,
+) -> dict:
+    """Run retrieval + Groq generation and return answer, sources, and timing."""
+    start = time.perf_counter()
     results = retrieve_chunks(
         query=question,
         vector_store=vector_store,
         k=k,
-        active_only=True,
+        active_only=active_only,
+        department=department,
     )
 
     if debug:
         print_debug_results(question, results)
 
-    # Refusal guard: block out-of-scope questions before calling the LLM.
     if not results or results[0][1] > max_distance:
-        return "I could not find this information in the active company policy documents."
+        elapsed = time.perf_counter() - start
+        if log_to_csv:
+            log_chat_event(question, "Out of Scope", True, elapsed)
+        return {
+            "answer": "I could not find this information in the active company policy documents.",
+            "results": results,
+            "response_time": elapsed,
+            "is_refusal": True,
+        }
 
     chat_model = llm or get_groq_llm()
     context = format_context(results)
@@ -94,7 +136,40 @@ def answer_question(
         ),
     ]
     response = chat_model.invoke(messages)
-    return str(response.content)
+    elapsed = time.perf_counter() - start
+
+    top_topic = str(results[0][0].metadata.get("policy_id", "GENERAL"))
+    if log_to_csv:
+        log_chat_event(question, top_topic, False, elapsed)
+
+    return {
+        "answer": str(response.content),
+        "results": results,
+        "response_time": elapsed,
+        "is_refusal": False,
+    }
+
+
+def answer_question(
+    question: str,
+    vector_store: Chroma | None = None,
+    llm: ChatGroq | None = None,
+    k: int = 4,
+    max_distance: float = DEFAULT_MAX_DISTANCE,
+    debug: bool = False,
+) -> str:
+    """Retrieve active policy chunks and generate a grounded answer (or refuse)."""
+    result = ask_policy_bot(
+        question=question,
+        vector_store=vector_store,
+        llm=llm,
+        k=k,
+        active_only=True,
+        max_distance=max_distance,
+        debug=debug,
+        log_to_csv=False,
+    )
+    return result["answer"]
 
 
 def run_cli() -> None:
