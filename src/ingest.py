@@ -84,10 +84,12 @@ def split_documents(
 
 
 def get_embedding_model(model_name: str = EMBEDDING_MODEL_NAME) -> HuggingFaceEmbeddings:
-    """Load the local HuggingFace embedding model on CPU with normalized vectors."""
+    """Load the local HuggingFace embedding model on CPU in float32 for faster inference."""
+    import torch
+
     return HuggingFaceEmbeddings(
         model_name=model_name,
-        model_kwargs={"device": "cpu"},
+        model_kwargs={"device": "cpu", "model_kwargs": {"dtype": torch.float32}},
         encode_kwargs={"normalize_embeddings": True},
     )
 

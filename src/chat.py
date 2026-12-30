@@ -24,6 +24,7 @@ except ImportError:
 DEFAULT_MODEL = "openai/gpt-oss-20b"
 DEFAULT_MAX_DISTANCE = 0.80
 CHAT_LOGS_PATH = Path("data/chat_logs.csv")
+RESPONSE_CACHE: dict[tuple[str, bool, str], dict] = {}
 
 REFUSAL_TEXT = "I could not find this information in the active company policy documents."
 
@@ -121,9 +122,21 @@ def ask_policy_bot(
     max_distance: float = DEFAULT_MAX_DISTANCE,
     debug: bool = False,
     log_to_csv: bool = True,
+    use_cache: bool = True,
 ) -> dict:
     """Run query rewrite, retrieval, and Groq generation; return answer and metadata."""
     start = time.perf_counter()
+    cache_key = (" ".join(question.lower().split()), bool(active_only), department or "All")
+    if use_cache and not debug and cache_key in RESPONSE_CACHE:
+        cached_item = dict(RESPONSE_CACHE[cache_key])
+        elapsed = time.perf_counter() - start
+        cached_item["response_time"] = elapsed
+        cached_item["cached"] = True
+        if log_to_csv:
+            topic = "Out of Scope" if cached_item["is_refusal"] else "Cached"
+            log_chat_event(question, topic, cached_item["is_refusal"], elapsed)
+        return cached_item
+
     chat_model = llm or get_groq_llm()
     search_query = rewrite_query(question, chat_model)
 
@@ -143,12 +156,16 @@ def ask_policy_bot(
         elapsed = time.perf_counter() - start
         if log_to_csv:
             log_chat_event(question, "Out of Scope", True, elapsed)
-        return {
+        payload = {
             "answer": REFUSAL_TEXT,
             "results": results,
             "response_time": elapsed,
             "is_refusal": True,
+            "cached": False,
         }
+        if use_cache:
+            RESPONSE_CACHE[cache_key] = payload
+        return payload
 
     context = format_context(results)
     messages = [
@@ -165,12 +182,16 @@ def ask_policy_bot(
     if log_to_csv:
         log_chat_event(question, top_topic, is_refusal, elapsed)
 
-    return {
+    payload = {
         "answer": answer_text,
         "results": results,
         "response_time": elapsed,
         "is_refusal": is_refusal,
+        "cached": False,
     }
+    if use_cache:
+        RESPONSE_CACHE[cache_key] = payload
+    return payload
 
 
 def answer_question(
