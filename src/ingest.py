@@ -48,6 +48,20 @@ POLICY_CATALOG = [
         "version": 1,
         "is_active": True,
     },
+    {
+        "file_name": "Payroll_Benefits_Policy_v1.pdf",
+        "policy_id": "PAYROLL",
+        "department": "Finance",
+        "version": 1,
+        "is_active": True,
+    },
+    {
+        "file_name": "Notice_Exit_Policy_v1.pdf",
+        "policy_id": "EXIT",
+        "department": "HR",
+        "version": 1,
+        "is_active": True,
+    },
 ]
 
 
@@ -100,9 +114,18 @@ def store_in_chroma(
     persist_dir: Path = CHROMA_DIR,
     collection_name: str = COLLECTION_NAME,
 ) -> Chroma:
-    """Reset the local ChromaDB folder and save all embedded chunks."""
+    """Reset the local ChromaDB collection and save all embedded chunks."""
     if persist_dir.exists():
-        shutil.rmtree(persist_dir)
+        try:
+            shutil.rmtree(persist_dir)
+        except PermissionError:
+            # Fallback when another process (like Streamlit) holds a file lock on Windows.
+            existing = Chroma(
+                persist_directory=str(persist_dir),
+                collection_name=collection_name,
+                embedding_function=embeddings,
+            )
+            existing.delete_collection()
 
     return Chroma.from_documents(
         documents=chunks,
