@@ -11,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 
 from dotenv import load_dotenv
+from groq import RateLimitError
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -22,6 +23,11 @@ except ImportError:
     from retriever import get_vector_store, print_debug_results, retrieve_chunks
 
 DEFAULT_MODEL = "openai/gpt-oss-20b"
+FALLBACK_MODELS = [
+    "openai/gpt-oss-20b",
+    "qwen/qwen3.8-27b",
+    "openai/gpt-oss-120b",
+]
 DEFAULT_MAX_DISTANCE = 0.80
 CHAT_LOGS_PATH = Path("data/chat_logs.csv")
 RESPONSE_CACHE: dict[tuple[str, bool, str], dict] = {}
@@ -115,13 +121,33 @@ def log_chat_event(
         ])
 
 
+def invoke_with_fallback(messages: list, llm: ChatGroq | None = None) -> str:
+    """Invoke Groq LLM and fall back to backup models on RateLimitError (429)."""
+    if llm is not None:
+        try:
+            return str(llm.invoke(messages).content)
+        except RateLimitError:
+            pass
+
+    last_error: Exception | None = None
+    for model_name in FALLBACK_MODELS:
+        try:
+            client = get_groq_llm(model_name=model_name)
+            return str(client.invoke(messages).content)
+        except RateLimitError as err:
+            last_error = err
+            continue
+
+    raise last_error or RuntimeError("All Groq models hit rate limits.")
+
+
 def rewrite_query(question: str, llm: ChatGroq) -> str:
     """Normalize typos, Tamil, or Tanglish into a clean English search query."""
     messages = [
         SystemMessage(content=REWRITE_PROMPT),
         HumanMessage(content=question),
     ]
-    rewritten = str(llm.invoke(messages).content).strip()
+    rewritten = invoke_with_fallback(messages, llm=llm).strip()
     return rewritten or question
 
 
@@ -187,7 +213,7 @@ def ask_policy_bot(
             content=f"Policy Context:\n{context}\n\nEmployee Question: {question}"
         ),
     ]
-    answer_text = str(chat_model.invoke(messages).content)
+    answer_text = invoke_with_fallback(messages, llm=chat_model)
     elapsed = time.perf_counter() - start
 
     is_refusal = "could not find this information" in answer_text.lower()

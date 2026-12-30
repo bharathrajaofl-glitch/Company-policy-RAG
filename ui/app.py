@@ -121,15 +121,19 @@ def handle_user_prompt(
     """Run the RAG pipeline for a user prompt and append it to session history."""
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.spinner("Searching policies..."):
-        result = ask_policy_bot(
-            question=prompt,
-            vector_store=vector_store,
-            llm=llm,
-            k=6,
-            active_only=active_only,
-            department=department,
-            log_to_csv=True,
-        )
+        try:
+            result = ask_policy_bot(
+                question=prompt,
+                vector_store=vector_store,
+                llm=llm,
+                k=6,
+                active_only=active_only,
+                department=department,
+                log_to_csv=True,
+            )
+        except Exception as err:
+            st.error(f"Could not generate a response right now: {err}")
+            return
 
     sources = [
         {
