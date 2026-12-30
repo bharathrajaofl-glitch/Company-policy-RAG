@@ -100,68 +100,79 @@ def render_sources_expander(sources: list[dict]) -> None:
             st.caption(item["preview"])
 
 
-def render_chat_tab(vector_store, llm, department: str, active_only: bool) -> None:
-    """Render Pipeline 2 (Query) chat history and input box."""
-    for msg in st.session_state.messages:
-        with st.chat_message(msg["role"]):
-            st.markdown(msg["content"])
-            if msg["role"] == "assistant":
-                status_text = (
-                    "Hit Refusal Rule (Out of Scope)"
-                    if msg.get("is_refusal")
-                    else "Answered from Active Policy"
-                )
-                st.caption(f"Response time: {msg.get('response_time', 0):.2f}s | {status_text}")
-                render_sources_expander(msg.get("sources", []))
+def format_status_caption(msg: dict) -> str:
+    """Build a concise status line under each assistant reply."""
+    status_text = (
+        "Hit Refusal Rule (Out of Scope)"
+        if msg.get("is_refusal")
+        else "Answered from Active Policy"
+    )
+    cache_tag = " | Cached ($0 LLM)" if msg.get("cached") else ""
+    return f"Response time: {msg.get('response_time', 0):.2f}s | {status_text}{cache_tag}"
 
-    prompt = st.chat_input("Ask a company policy question (English or Tamil)...")
-    if not prompt:
-        return
 
+def handle_user_prompt(
+    prompt: str,
+    vector_store,
+    llm,
+    department: str,
+    active_only: bool,
+) -> None:
+    """Run the RAG pipeline for a user prompt and append it to session history."""
     st.session_state.messages.append({"role": "user", "content": prompt})
-    with st.chat_message("user"):
-        st.markdown(prompt)
-
-    with st.chat_message("assistant"):
-        with st.spinner("Searching policies..."):
-            result = ask_policy_bot(
-                question=prompt,
-                vector_store=vector_store,
-                llm=llm,
-                k=6,
-                active_only=active_only,
-                department=department,
-                log_to_csv=True,
-            )
-
-        st.markdown(result["answer"])
-        status_text = (
-            "Hit Refusal Rule (Out of Scope)"
-            if result["is_refusal"]
-            else "Answered from Policy"
+    with st.spinner("Searching policies..."):
+        result = ask_policy_bot(
+            question=prompt,
+            vector_store=vector_store,
+            llm=llm,
+            k=6,
+            active_only=active_only,
+            department=department,
+            log_to_csv=True,
         )
-        st.caption(f"Response time: {result['response_time']:.2f}s | {status_text}")
 
-        sources = [
-            {
-                "file_name": doc.metadata.get("file_name"),
-                "page": doc.metadata.get("page"),
-                "version": doc.metadata.get("version"),
-                "is_active": doc.metadata.get("is_active"),
-                "score": float(score),
-                "preview": " ".join(doc.page_content.split())[:220] + "...",
-            }
-            for doc, score in result["results"]
-        ]
-        render_sources_expander(sources)
-
+    sources = [
+        {
+            "file_name": doc.metadata.get("file_name"),
+            "page": doc.metadata.get("page"),
+            "version": doc.metadata.get("version"),
+            "is_active": doc.metadata.get("is_active"),
+            "score": float(score),
+            "preview": " ".join(doc.page_content.split())[:220] + "...",
+        }
+        for doc, score in result["results"]
+    ]
     st.session_state.messages.append({
         "role": "assistant",
         "content": result["answer"],
         "response_time": result["response_time"],
         "is_refusal": result["is_refusal"],
+        "cached": result.get("cached", False),
         "sources": sources,
     })
+
+
+def render_chat_tab(vector_store, llm, department: str, active_only: bool) -> None:
+    """Render Pipeline 2 (Query) chat history and starter prompts."""
+    if not st.session_state.messages:
+        st.caption("Try a sample policy question or type your own below:")
+        col1, col2, col3 = st.columns(3)
+        samples = [
+            "How many days can I work from home?",
+            "How many sick leaves during probation?",
+            "What is the Tier-1 hotel cap?",
+        ]
+        for col, sample in zip((col1, col2, col3), samples):
+            if col.button(sample, use_container_width=True):
+                handle_user_prompt(sample, vector_store, llm, department, active_only)
+                st.rerun()
+
+    for msg in st.session_state.messages:
+        with st.chat_message(msg["role"]):
+            st.markdown(msg["content"])
+            if msg["role"] == "assistant":
+                st.caption(format_status_caption(msg))
+                render_sources_expander(msg.get("sources", []))
 
 
 def render_analytics_tab() -> None:
@@ -210,6 +221,12 @@ def main() -> None:
         render_chat_tab(vector_store, llm, department, active_only)
     with tab_analytics:
         render_analytics_tab()
+
+    # Keep chat input pinned at the bottom of the viewport outside st.tabs.
+    prompt = st.chat_input("Ask a company policy question (English or Tamil)...")
+    if prompt:
+        handle_user_prompt(prompt, vector_store, llm, department, active_only)
+        st.rerun()
 
 
 if __name__ == "__main__":

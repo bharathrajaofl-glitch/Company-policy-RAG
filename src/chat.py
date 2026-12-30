@@ -26,7 +26,11 @@ DEFAULT_MAX_DISTANCE = 0.80
 CHAT_LOGS_PATH = Path("data/chat_logs.csv")
 RESPONSE_CACHE: dict[tuple[str, bool, str], dict] = {}
 
-REFUSAL_TEXT = "I could not find this information in the active company policy documents."
+REFUSAL_TEXT = (
+    "I could not find this information in the active company policy documents. "
+    "Please reach out to HR or Finance directly—I can currently help with Leave, "
+    "Work From Home (WFH), and Travel & Expense policies."
+)
 
 REWRITE_PROMPT = (
     "Rewrite the user's question into one short, clear English search query for "
@@ -37,11 +41,15 @@ REWRITE_PROMPT = (
 )
 
 SYSTEM_PROMPT = (
-    "You are a helpful Company Policy Assistant. "
-    "Answer the employee's question using ONLY the provided policy context. "
-    f"If the context does not contain the answer, say: '{REFUSAL_TEXT}' "
-    "Always cite the file name and page number for every rule you state. "
-    "Keep your answer clear, accurate, and in simple English."
+    "You are a warm, helpful Company Policy Assistant. "
+    "Answer the employee's question using ONLY the provided policy context—never guess or invent rules. "
+    f"If the context does not contain the answer, reply with: '{REFUSAL_TEXT}'\n\n"
+    "Format every policy answer clearly like a helpful colleague:\n"
+    "1. Start with a direct, friendly 1-sentence answer.\n"
+    "2. Add a short **Key Details** bullet list covering conditions, limits, or steps, "
+    "citing the file name and page number (e.g., `WFH_Policy_v2.pdf, Page 3`) on each point.\n"
+    "3. End with one brief, helpful follow-up line (e.g., asking if they want details on approval steps or a related rule).\n"
+    "Keep the language simple, natural, and easy to scan."
 )
 
 
