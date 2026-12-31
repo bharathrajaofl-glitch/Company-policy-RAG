@@ -44,7 +44,7 @@ def init_session_state() -> None:
         st.session_state.messages = []
 
 
-def render_sidebar(vector_store) -> tuple[str, bool]:
+def render_sidebar() -> tuple[str, bool]:
     """Render Pipeline 1 (Ingestion) controls, filters, and Clear Chat button."""
     with st.sidebar:
         st.header("Policy Controls")
@@ -71,7 +71,8 @@ def render_sidebar(vector_store) -> tuple[str, bool]:
                 POLICIES_DIR.mkdir(parents=True, exist_ok=True)
                 save_path = POLICIES_DIR / uploaded_file.name
                 save_path.write_bytes(uploaded_file.getbuffer())
-                with st.spinner(f"Ingesting {uploaded_file.name}..."):
+                with st.spinner(f"Loading model and ingesting {uploaded_file.name}..."):
+                    vector_store = load_vector_store()
                     chunk_count = ingest_single_pdf(
                         pdf_path=save_path,
                         policy_id=policy_id,
@@ -113,15 +114,15 @@ def format_status_caption(msg: dict) -> str:
 
 def handle_user_prompt(
     prompt: str,
-    vector_store,
-    llm,
     department: str,
     active_only: bool,
 ) -> None:
     """Run the RAG pipeline for a user prompt and append it to session history."""
     st.session_state.messages.append({"role": "user", "content": prompt})
-    with st.spinner("Searching policies..."):
+    with st.spinner("Searching policies (first query loads AI model)..."):
         try:
+            vector_store = load_vector_store()
+            llm = load_llm()
             result = ask_policy_bot(
                 question=prompt,
                 vector_store=vector_store,
@@ -156,7 +157,7 @@ def handle_user_prompt(
     })
 
 
-def render_chat_tab(vector_store, llm, department: str, active_only: bool) -> None:
+def render_chat_tab(department: str, active_only: bool) -> None:
     """Render Pipeline 2 (Query) chat history and starter prompts."""
     if not st.session_state.messages:
         st.caption("Try a sample policy question or type your own below:")
@@ -168,7 +169,7 @@ def render_chat_tab(vector_store, llm, department: str, active_only: bool) -> No
         ]
         for col, sample in zip((col1, col2, col3), samples):
             if col.button(sample, use_container_width=True):
-                handle_user_prompt(sample, vector_store, llm, department, active_only)
+                handle_user_prompt(sample, department, active_only)
                 st.rerun()
 
     for msg in st.session_state.messages:
@@ -215,21 +216,18 @@ def main() -> None:
     st.title("Company Policy RAG Chatbot")
     init_session_state()
 
-    vector_store = load_vector_store()
-    llm = load_llm()
-
-    department, active_only = render_sidebar(vector_store)
+    department, active_only = render_sidebar()
 
     tab_chat, tab_analytics = st.tabs(["Policy Chat", "Policy Analytics"])
     with tab_chat:
-        render_chat_tab(vector_store, llm, department, active_only)
+        render_chat_tab(department, active_only)
     with tab_analytics:
         render_analytics_tab()
 
     # Keep chat input pinned at the bottom of the viewport outside st.tabs.
     prompt = st.chat_input("Ask a company policy question (English or Tamil)...")
     if prompt:
-        handle_user_prompt(prompt, vector_store, llm, department, active_only)
+        handle_user_prompt(prompt, department, active_only)
         st.rerun()
 
 
