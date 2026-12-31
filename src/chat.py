@@ -60,6 +60,12 @@ SYSTEM_PROMPT = (
     "present them in a clean Markdown table (with a Source column); otherwise use short bullet points, "
     "citing the file name and page number on each point.\n"
     "3. End with one brief, helpful follow-up line.\n"
+    "- Do NOT open with filler like 'Sure thing!' or 'Certainly!'. Start directly with the answer.\n"
+    "- Do NOT repeat the same facts in both a bullet list and a table; give a 1-2 sentence direct summary, then the table.\n"
+    "- NEVER add empty or dash-only placeholder rows to a table just to cite an extra page (e.g., omit 'FAQ Confirmation | - | -').\n"
+    "- Wrap every Source cell in inline backticks using the exact format: `Filename.pdf, Page X`.\n"
+    "- Only offer actions this assistant can actually perform (e.g., 'Ask me a follow-up policy question' or "
+    "'I can draft a short message to your manager/HR'). NEVER offer to book hotels, upload files, submit portal requests, or log leave directly.\n"
     "Keep the language simple, natural, and easy to scan."
 )
 
