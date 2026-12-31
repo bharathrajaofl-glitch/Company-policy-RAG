@@ -35,15 +35,17 @@ RESPONSE_CACHE: dict[tuple[str, bool, str], dict] = {}
 REFUSAL_TEXT = (
     "I could not find this information in the active company policy documents. "
     "Please reach out to HR or Finance directly—I can currently help with Leave, "
-    "Work From Home (WFH), and Travel & Expense policies."
+    "Work From Home (WFH), Travel & Expense, Payroll & Benefits, and Notice & Exit policies."
 )
 
 REWRITE_PROMPT = (
     "Rewrite the user's question into one short, clear English search query for "
-    "searching company HR, Leave, WFH, and Travel Expense policy documents. "
-    "Fix typos and translate Tamil or Tanglish (Tamil written in English letters) into English. "
+    "searching company HR, Leave, WFH, Travel Expense, Payroll, and Exit policy documents. "
+    "Fix typos and translate Tamil or Tanglish (Tamil written in English letters) accurately "
+    "(e.g., 'varusham'/'varusathula' = 'per year / annual', 'evolo'/'evlo'/'ethana' = 'how many', "
+    "'edukullam'/'eduthukulam' = 'can I take', 'naan'/'na' = 'I'). "
     "Keep exact policy codes (like HR-POL-042) and key nouns (like gym membership) intact. "
-    "Return ONLY the rewritten search query, nothing else."
+    "Return ONLY the rewritten English question, nothing else."
 )
 
 SYSTEM_PROMPT = (
@@ -148,8 +150,9 @@ def invoke_with_fallback(messages: list, llm: ChatGroq | None = None) -> str:
 
 
 TANGLISH_MARKERS = {
-    "na", "enaku", "athuku", "evolo", "eduthukulam", "kitta",
-    "veanum", "venum", "epdi", "eapidi", "ipo", "kuhh", "tajke",
+    "na", "naan", "oru", "varusham", "varusathula", "enaku", "athuku",
+    "evolo", "evlo", "ethana", "eduthukulam", "edukullam", "kitta",
+    "veanum", "venum", "epdi", "eapidi", "epadi", "ipo", "kuhh", "tajke",
 }
 
 
@@ -230,11 +233,16 @@ def ask_policy_bot(
             RESPONSE_CACHE[cache_key] = payload
         return payload
 
+    question_block = (
+        f"Employee Question: {question}\n(English meaning: {search_query})"
+        if search_query != question
+        else f"Employee Question: {question}"
+    )
     context = format_context(results)
     messages = [
         SystemMessage(content=SYSTEM_PROMPT),
         HumanMessage(
-            content=f"Policy Context:\n{context}\n\nEmployee Question: {question}"
+            content=f"Policy Context:\n{context}\n\n{question_block}"
         ),
     ]
     answer_text = invoke_with_fallback(messages, llm=chat_model)
