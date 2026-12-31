@@ -5,6 +5,7 @@ Run with:
 """
 
 import sys
+import threading
 from pathlib import Path
 
 import pandas as pd
@@ -36,6 +37,20 @@ def load_vector_store():
 def load_llm():
     """Load the Groq LLM client once across reruns."""
     return get_groq_llm()
+
+
+@st.cache_resource
+def start_background_warmup() -> bool:
+    """Warm up Harrier, ChromaDB, and Groq in a background thread at startup."""
+    def _warm() -> None:
+        try:
+            load_vector_store()
+            load_llm()
+        except Exception:
+            pass
+
+    threading.Thread(target=_warm, daemon=True).start()
+    return True
 
 
 def init_session_state() -> None:
@@ -226,6 +241,7 @@ def main() -> None:
 
     # Keep chat input pinned at the bottom of the viewport outside st.tabs.
     prompt = st.chat_input("Ask a company policy question (English or Tamil)...")
+    start_background_warmup()
     if prompt:
         handle_user_prompt(prompt, department, active_only)
         st.rerun()
