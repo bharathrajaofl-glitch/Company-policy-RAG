@@ -141,8 +141,26 @@ def invoke_with_fallback(messages: list, llm: ChatGroq | None = None) -> str:
     raise last_error or RuntimeError("All Groq models hit rate limits.")
 
 
+TANGLISH_MARKERS = {
+    "na", "enaku", "athuku", "evolo", "eduthukulam", "kitta",
+    "veanum", "venum", "epdi", "eapidi", "ipo", "kuhh", "tajke",
+}
+
+
+def needs_rewrite(question: str) -> bool:
+    """Return True only when a query contains non-ASCII text, Tanglish, or <4 words."""
+    if not question.isascii():
+        return True
+    words = question.lower().split()
+    if len(words) < 4:
+        return True
+    return any(word.strip("?.,!") in TANGLISH_MARKERS for word in words)
+
+
 def rewrite_query(question: str, llm: ChatGroq) -> str:
     """Normalize typos, Tamil, or Tanglish into a clean English search query."""
+    if not needs_rewrite(question):
+        return question
     messages = [
         SystemMessage(content=REWRITE_PROMPT),
         HumanMessage(content=question),

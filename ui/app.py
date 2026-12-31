@@ -57,6 +57,8 @@ def init_session_state() -> None:
     """Initialize chat history in session state so messages survive reruns."""
     if "messages" not in st.session_state:
         st.session_state.messages = []
+    if "pending_prompt" not in st.session_state:
+        st.session_state.pending_prompt = None
 
 
 def render_sidebar() -> tuple[str, bool]:
@@ -127,29 +129,36 @@ def format_status_caption(msg: dict) -> str:
     return f"Response time: {msg.get('response_time', 0):.2f}s | {status_text}{cache_tag}"
 
 
-def handle_user_prompt(
-    prompt: str,
-    department: str,
-    active_only: bool,
-) -> None:
-    """Run the RAG pipeline for a user prompt and append it to session history."""
+def queue_user_prompt(prompt: str) -> None:
+    """Append user message immediately and mark it pending for assistant reply."""
     st.session_state.messages.append({"role": "user", "content": prompt})
-    with st.spinner("Searching policies (first query loads AI model)..."):
-        try:
-            vector_store = load_vector_store()
-            llm = load_llm()
-            result = ask_policy_bot(
-                question=prompt,
-                vector_store=vector_store,
-                llm=llm,
-                k=6,
-                active_only=active_only,
-                department=department,
-                log_to_csv=True,
-            )
-        except Exception as err:
-            st.error(f"Could not generate a response right now: {err}")
-            return
+    st.session_state.pending_prompt = prompt
+
+
+def process_pending_prompt(department: str, active_only: bool) -> None:
+    """Render searching spinner below the user's message and fetch the answer."""
+    prompt = st.session_state.pending_prompt
+    if not prompt:
+        return
+
+    with st.chat_message("assistant"):
+        with st.spinner("Searching policies..."):
+            try:
+                vector_store = load_vector_store()
+                llm = load_llm()
+                result = ask_policy_bot(
+                    question=prompt,
+                    vector_store=vector_store,
+                    llm=llm,
+                    k=6,
+                    active_only=active_only,
+                    department=department,
+                    log_to_csv=True,
+                )
+            except Exception as err:
+                st.session_state.pending_prompt = None
+                st.error(f"Could not generate a response right now: {err}")
+                return
 
     sources = [
         {
@@ -170,10 +179,12 @@ def handle_user_prompt(
         "cached": result.get("cached", False),
         "sources": sources,
     })
+    st.session_state.pending_prompt = None
+    st.rerun()
 
 
 def render_chat_tab(department: str, active_only: bool) -> None:
-    """Render Pipeline 2 (Query) chat history and starter prompts."""
+    """Render Pipeline 2 (Query) chat history, starter prompts, and live spinner."""
     if not st.session_state.messages:
         st.caption("Try a sample policy question or type your own below:")
         col1, col2, col3 = st.columns(3)
@@ -184,7 +195,7 @@ def render_chat_tab(department: str, active_only: bool) -> None:
         ]
         for col, sample in zip((col1, col2, col3), samples):
             if col.button(sample, use_container_width=True):
-                handle_user_prompt(sample, department, active_only)
+                queue_user_prompt(sample)
                 st.rerun()
 
     for msg in st.session_state.messages:
@@ -193,6 +204,8 @@ def render_chat_tab(department: str, active_only: bool) -> None:
             if msg["role"] == "assistant":
                 st.caption(format_status_caption(msg))
                 render_sources_expander(msg.get("sources", []))
+
+    process_pending_prompt(department, active_only)
 
 
 def render_analytics_tab() -> None:
@@ -243,7 +256,7 @@ def main() -> None:
     prompt = st.chat_input("Ask a company policy question (English or Tamil)...")
     start_background_warmup()
     if prompt:
-        handle_user_prompt(prompt, department, active_only)
+        queue_user_prompt(prompt)
         st.rerun()
 
 
